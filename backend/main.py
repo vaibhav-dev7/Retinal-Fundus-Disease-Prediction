@@ -1,3 +1,4 @@
+import io
 import os
 import json
 import cv2
@@ -5,19 +6,21 @@ import numpy as np
 import torch
 import torch.nn as nn
 import timm
+from model_files import resolve_models
 from fastapi import FastAPI, File, UploadFile, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image
 import albumentations as A
 from albumentations.pytorch import ToTensorV2
 import io
+from dotenv import load_dotenv
+from pathlib import Path
+
+load_dotenv(Path(__file__).resolve().parent / ".env")
 
 # ──────────────────────────────────────────────
 # Config
 # ──────────────────────────────────────────────
-MODELS_DIR   = os.path.join(os.path.dirname(__file__), "models")
-WEIGHTS_FILE = os.path.join(MODELS_DIR, "ensemble_weights.json")
-
 CLASS_NAMES = [
     "AMD",
     "Cataract",
@@ -78,6 +81,8 @@ def clahe_crop_resize(img_np: np.ndarray, size: int) -> np.ndarray:
 # Model loading
 # ──────────────────────────────────────────────
 def load_models():
+    MODELS_DIR = resolve_models()
+    WEIGHTS_FILE = MODELS_DIR / "ensemble_weights.json"
     convnext = timm.create_model(
         "convnext_base.fb_in22k_ft_in1k",
         pretrained=False, num_classes=NUM_CLASSES,
@@ -125,11 +130,23 @@ def load_models():
 # ──────────────────────────────────────────────
 app = FastAPI(title="Retinal Fundus Classifier", version="1.0")
 
+# Allowed frontend origins
+allowed_origins = [
+    "http://localhost:5173",
+    "http://localhost:3000"
+]
+
+frontend_url = os.getenv("FRONTEND_URL")
+
+if frontend_url:
+    allowed_origins.append(frontend_url.rstrip("/"))
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://localhost:3000"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=allowed_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
 )
 
 # Load models at startup
@@ -158,15 +175,55 @@ async def predict(file: UploadFile = File(...)):
         raise HTTPException(status_code=503,
                             detail="Models not loaded. Check backend logs.")
 
-    # Validate file type
-    if not file.content_type.startswith("image/"):
-        raise HTTPException(status_code=400,
-                            detail="File must be an image.")
+       # Validate uploaded image
+    allowed_types = {
+        "image/jpeg",
+        "image/png",
+        "image/bmp",
+        "image/tiff"
+    }
 
-    # Read image
-    contents = await file.read()
-    img_pil  = Image.open(io.BytesIO(contents)).convert("RGB")
-    img_np   = np.array(img_pil)
+    if file.content_type not in allowed_types:
+        raise HTTPException(
+            status_code=400,
+            detail="Upload a JPG, PNG, BMP or TIFF image."
+        )
+
+    # Maximum file size: 10 MB
+    max_size = 10 * 1024 * 1024
+
+    contents = await file.read(max_size + 1)
+
+    if len(contents) > max_size:
+        raise HTTPException(
+            status_code=413,
+            detail="Image size must be under 10 MB."
+        )
+
+    # Validate actual image content
+    try:
+        with Image.open(io.BytesIO(contents)) as image:
+
+            if image.format not in {"JPEG", "PNG", "BMP", "TIFF"}:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Unsupported image format."
+                )
+
+            if image.width * image.height > 16_000_000:
+                raise HTTPException(
+                    status_code=413,
+                    detail="Image resolution is too large."
+                )
+
+            img_pil = image.convert("RGB")
+            img_np = np.array(img_pil)
+
+    except (OSError, ValueError, Image.DecompressionBombError):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid or corrupted image."
+        )
 
     # Preprocess at both resolutions
     img_224 = clahe_crop_resize(img_np, 224)

@@ -1,7 +1,7 @@
 import { useState, useCallback } from "react";
 import { useDropzone } from "react-dropzone";
 
-const API = "http://localhost:8000";
+const API = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
 const DISEASE_DESCRIPTIONS = {
   "AMD":                      "Age-Related Macular Degeneration affects central vision and is a leading cause of vision loss in older adults.",
