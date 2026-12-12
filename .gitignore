@@ -1,6 +1,58 @@
+# Python Virtual Environment
 venv/
-.env
+.venv/
+env/
+
+# Python Cache
 __pycache__/
 *.pyc
+*.pyo
+*.pyd
+
+# Environment Variables
+.env
+.env.*
+!.env.example
+
+# Trained Machine Learning Models
+backend/models/*
+!backend/models/ensemble_weights.json
+*.pth
+*.pt
+*.h5
+*.keras
+*.ckpt
+*.onnx
+*.safetensors
+
+# Datasets
+datasets/
+dataset/
+
+# Frontend Dependencies
+node_modules/
+dist/
+build/
+
+# Jupyter Notebook Cache
+.ipynb_checkpoints/
+
+# Logs
 *.log
-backend/models/
+
+# Temporary Files
+temp/
+uploads/
+
+# Compressed Files
+*.zip
+*.rar
+*.7z
+
+# IDE Configuration
+.vscode/
+.idea/
+
+# System Files
+.DS_Store
+Thumbs.db
