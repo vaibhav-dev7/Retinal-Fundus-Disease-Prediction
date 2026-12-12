@@ -1,14 +1,36 @@
-# Retinal Fundus Disease Classification
+# Retinal Fundus Image Analysis for Early Systemic Disease Prediction
 
-A React and FastAPI application that classifies a retinal fundus photograph into one of seven categories. The interface previews the uploaded image and displays the top prediction alongside scores for all seven classes.
+**[Open the live demo ↗](https://retinal-fundus-disease-prediction.vercel.app/)**
 
-**Team lead and repository maintainer** · [Vaibhav Tiwari](https://github.com/vaibhav-dev7) · [LinkedIn](https://www.linkedin.com/in/vaibhav-tiwari-dev)
+Upload a retinal fundus photograph to see the model’s top prediction and compare scores across seven categories. The application combines three deep learning models through a FastAPI backend and displays the results in React.
 
-**Reported test results** · 95.89% accuracy · 95.95% macro F1 · 2,800 held-out images
+| Reported test accuracy | Macro F1 | Held-out test images |
+|---:|---:|---:|
+| 95.89% | 95.95% | 2,800 |
 
-[Run locally](#run-locally) · [Model pipeline](#model-pipeline) · [Training and evaluation](#training-and-evaluation) · [Team](#team)
+[Deployment](#deployment) · [Model pipeline](#model-pipeline) · [Run locally](#run-locally) · [API](#api) · [Training and evaluation](#training-and-evaluation) · [Team](#team)
 
-> Academic research prototype. The model assigns one of seven labels even when the image is unsuitable. Scores do not establish a diagnosis or a person's risk of systemic disease. Use only authorized, de-identified sample images.
+> **Research use only.** The classifier always selects one of the seven labels, even for an unsuitable image. Its scores cannot establish a diagnosis or estimate personal disease risk. Use only authorized, de-identified sample images.
+
+## Deployment
+
+The [live application](https://retinal-fundus-disease-prediction.vercel.app/) runs in the browser without a local installation. Select a sample image, run the prediction, and review the ranked scores. The first request after a period of inactivity may take longer while the backend loads the models.
+
+| Component | Platform | Responsibility |
+|---|---|---|
+| React and Vite | Vercel | Serves the upload form, image preview and results |
+| FastAPI and PyTorch | Modal | Preprocesses each image and runs the three models on CPU |
+| Model files | Private Hugging Face Hub repository | Stores the trained checkpoints and ensemble weights |
+| Model cache | Modal Volume | Reuses downloaded files across container restarts |
+
+The browser sends the selected image to FastAPI. The backend retrieves the model files from Hugging Face and returns the predicted label and all seven scores to the browser.
+
+### Deployment configuration
+
+- **Frontend** — Build from `frontend/` with `npm run build` and serve `dist/`. Set `VITE_API_URL` to the public backend origin without a trailing slash.
+- **Backend** — Set `FRONTEND_URL` to the production Vercel origin for CORS. The Modal configuration requests two CPU cores and 4 GB of memory, with at most one container and automatic scaling to zero.
+- **Credentials** — Store `HF_TOKEN` and `HF_REPO_ID` in the Modal secret `retinal-hf-secret`. Keep the token out of frontend variables and version control.
+- **Verification** — Check that `GET /health` returns `"status": "ok"`, then submit a sample image through the deployed frontend to verify the complete request flow.
 
 ## Model pipeline
 
@@ -49,48 +71,45 @@ The API combines each model's softmax probabilities using the [full-precision we
 
 ## Run locally
 
-You need Git, Python 3.11, Node.js with npm, and the three trained checkpoints. **The training dataset is optional for running the app.** The backend selects CUDA when available and otherwise uses the CPU.
+The application was tested with Python 3.13 on Windows. Install Python and Node.js with npm. Running predictions requires the model files only. The training dataset is optional.
 
-### 1. Clone this repository
+### 1. Open the project
 
-```bash
-git clone https://github.com/vaibhav-dev7/Retinal-Fundus-Disease-Prediction.git
-cd Retinal-Fundus-Disease-Prediction
-```
+From your local copy of the source code, open the project root containing `backend/`, `frontend/` and `notebook/`. Run the following commands from that directory.
 
 ### 2. Add the checkpoints
 
-Download the three `.pth` files listed above from the team's [Kaggle notebook output](https://www.kaggle.com/code/shubhamprakash1751/retinal-fundus-kaggle/output). Kaggle may ask you to sign in. Use trusted checkpoints from the matching training run.
+Choose one of the following options.
 
-Place the files directly in `backend/models/` alongside the existing `ensemble_weights.json`. The three checkpoints total approximately 759 MB and are excluded from Git. Keep the exact filenames, including `efficientv2_best.pth`.
+- **Local files** — Place the three trusted checkpoints from the [training run](https://www.kaggle.com/code/shubhamprakash1751/retinal-fundus-kaggle/output) in `backend/models/` alongside `ensemble_weights.json`. The checkpoints total approximately 759 MB. Use the exact filenames in the model table.
+- **Authorized Hub access** — If the local set is incomplete, [the model loader](backend/model_files.py) retrieves a complete snapshot from Hugging Face. Set `HF_REPO_ID` and a read-only `HF_TOKEN` in `backend/.env`. This option requires access to the private model repository.
 
 ### 3. Start the API
 
-From the repository root, choose the commands for your operating system.
+The following commands use CPU inference on Windows. The backend also supports CUDA with a compatible PyTorch installation.
 
 **Windows PowerShell**
 
 ```powershell
-cd backend
-py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m uvicorn main:app --port 8000
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+.\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn main:app --app-dir backend --port 8000
 ```
 
 **macOS or Linux**
 
 ```bash
-cd backend
-python3.11 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m uvicorn main:app --port 8000
+python3.13 -m venv .venv
+.venv/bin/python -m pip install -r backend/requirements.txt
+.venv/bin/python -m uvicorn main:app --app-dir backend --port 8000
 ```
 
 Open [the health endpoint](http://localhost:8000/health). Check that the JSON contains `"status": "ok"`. The server can start even when the models fail to load. If the status is `models_not_loaded`, check the terminal for the first loading error and verify the checkpoint paths.
 
 ### 4. Start the frontend
 
-Keep the backend running. Open a second terminal at the repository root.
+Keep the backend running. Open a second terminal at the project root. For local testing, set `VITE_API_URL=http://localhost:8000` in `frontend/.env`.
 
 ```bash
 cd frontend
@@ -136,10 +155,10 @@ For training, attach the preprocessed dataset in Kaggle and adjust the notebook'
 
 ## Team
 
-**B.Tech final-year project** · Computer Science and Engineering, United Institute of Technology, Prayagraj · 2025–2026
+Developed by **Vaibhav Tiwari, Shubham Prakash, Soharab Ali and Sumit Shukla** under the guidance of Mr. Param Goel, Assistant Professor.
 
-Academic title · *Retinal Fundus Image Analysis for Early Systemic Disease Prediction*
-
-[Vaibhav Tiwari](https://github.com/vaibhav-dev7) led the four-student team and maintains this repository. Shubham Prakash, Soharab Ali and Sumit Shukla collaborated on the project under the guidance of Mr. Param Goel, Assistant Professor.
-
-This repository preserves the [original team repository](https://github.com/5hupra/Retinal-Fundus-Classifier) history. The dataset and checkpoint links point to the team's existing Kaggle resources.
+| Academic details | |
+|---|---|
+| Project | *Retinal Fundus Image Analysis for Early Systemic Disease Prediction* |
+| Programme | B.Tech in Computer Science and Engineering, 2025–2026 |
+| Institution | United Institute of Technology, Prayagraj |
